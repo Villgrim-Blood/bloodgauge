@@ -1,0 +1,133 @@
+{
+  "schema": 1,
+  "suite": "integer-histogram-v1",
+  "repeats": 7,
+  "warmups": 1,
+  "timeout_ms": 10000,
+  "engines": [
+    {
+      "id": "blood",
+      "version": "0.0.30",
+      "build": "blood build --release --opt 2",
+      "argv": [
+        "./blood-histogram-0.0.30"
+      ]
+    },
+    {
+      "id": "node",
+      "version": "replace-with-exact-node-version",
+      "argv": [
+        "node",
+        "histogram.cjs"
+      ],
+      "artifact_paths": [
+        "histogram.cjs"
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "tiny",
+      "args": [
+        "1",
+        "5",
+        "3"
+      ],
+      "expected": {
+        "count": 1,
+        "sum": 109,
+        "above": 0,
+        "median_twice": 218,
+        "warm_checksum": 16660,
+        "round_checksum": 4998
+      },
+      "seed": 5
+    },
+    {
+      "id": "small",
+      "args": [
+        "1000",
+        "42",
+        "10"
+      ],
+      "expected": {
+        "count": 1000,
+        "sum": 127524,
+        "above": 500,
+        "median_twice": 255,
+        "warm_checksum": 1518894,
+        "round_checksum": 1518894
+      },
+      "seed": 42
+    },
+    {
+      "id": "medium",
+      "args": [
+        "100000",
+        "153",
+        "30"
+      ],
+      "expected": {
+        "count": 100000,
+        "sum": 12750296,
+        "above": 50001,
+        "median_twice": 256,
+        "warm_checksum": 150105372,
+        "round_checksum": 446683071
+      },
+      "seed": 153
+    },
+    {
+      "id": "large",
+      "args": [
+        "1000000",
+        "177",
+        "30"
+      ],
+      "expected": {
+        "count": 1000000,
+        "sum": 127499809,
+        "above": 499999,
+        "median_twice": 254,
+        "warm_checksum": 1500855489,
+        "round_checksum": 4466238280
+      },
+      "seed": 177
+    },
+    {
+      "id": "medium-alt",
+      "args": [
+        "100000",
+        "997",
+        "30"
+      ],
+      "seed": 997,
+      "expected": {
+        "count": 100000,
+        "sum": 12749914,
+        "above": 49999,
+        "median_twice": 254,
+        "warm_checksum": 150100916,
+        "round_checksum": 446669641
+      }
+    },
+    {
+      "id": "large-alt",
+      "args": [
+        "1000000",
+        "421",
+        "30"
+      ],
+      "seed": 421,
+      "expected": {
+        "count": 1000000,
+        "sum": 127500075,
+        "above": 500001,
+        "median_twice": 256,
+        "warm_checksum": 1500858568,
+        "round_checksum": 4466247362
+      }
+    }
+  ],
+  "suite_timeout_ms": 120000
+}

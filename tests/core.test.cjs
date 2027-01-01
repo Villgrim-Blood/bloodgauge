@@ -1,0 +1,61 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const c=require('../lib/core.cjs');
+const fixture={schema:1,suite:'integerHistogram',repeats:3,warmups:1,timeout_ms:1000,engines:[{id:'blood',version:'0.0.30',argv:['./blood']},{id:'js',version:'24',argv:['node','example.cjs']}],cases:[{id:'small',args:['100','42'],expected:{count:100,sum:42}}]};
+const copy=x=>JSON.parse(JSON.stringify(x));
+const throws=f=>{try{f();return false}catch{return true}};
+const runs=()=>fixture.engines.flatMap(e=>[0,1,2].map(n=>({case_id:'small',engine_id:e.id,sample:n,wall_ns:100+n*10,compute_ns:90+n*5,rss_kib:null,result:{sum:42,count:100}})));
+function report(rs=runs(),m=fixture){
+ const manifest=copy(m),environment={platform:'linux',arch:'x64',cpu:'fixture',method:'node-wall-only'};
+ const engine_identity=manifest.engines.map(e=>({engine_id:e.id,executable_sha256:'a'.repeat(64),artifacts:[]}));
+ const fingerprints={workload_sha256:c.fingerprint(c.workload(manifest)),environment_sha256:c.fingerprint(environment),runner_sha256:'b'.repeat(64),identity_sha256:c.fingerprint(engine_identity)};
+ return {schema:1,runner_version:c.VERSION,protocol:c.PROTOCOL,environment,manifest,engine_identity,fingerprints,runs:rs,summary:c.aggregate(rs,manifest)}
+}
+const run=(name,f)=>test(name,()=>assert.equal(f(),true));
+run('manifest accepts fixture',()=>c.manifest(fixture)===fixture);
+run('canonical ignores dict order',()=>c.canonical({z:1,a:[2,null]})===c.canonical({a:[2,null],z:1}));
+run('order of arrays matters',()=>c.canonical([1,2])!==c.canonical([2,1]));
+run('reject unsafe number',()=>throws(()=>c.canonical(9007199254740992)));
+run('reject floating result',()=>throws(()=>c.canonical(0.1)));
+run('reject missing engine id',()=>throws(()=>{let a=copy(fixture);delete a.engines[0].id;c.manifest(a)}));
+run('reject duplicate engine IDs',()=>throws(()=>{let a=copy(fixture);a.engines[0].id='js';c.manifest(a)}));
+run('reject duplicate case IDs',()=>throws(()=>{let a=copy(fixture);a.cases.push(copy(a.cases[0]));c.manifest(a)}));
+run('reject empty engine argv',()=>throws(()=>{let a=copy(fixture);a.engines[0].argv=[];c.manifest(a)}));
+run('reject NUL arguments',()=>throws(()=>{let a=copy(fixture);a.cases[0].args=['\0'];c.manifest(a)}));
+run('reject malformed JSON',()=>throws(()=>c.output('not JSON',fixture.cases[0])));
+run('reject extra output',()=>throws(()=>c.output('{"result":{"count":100,"sum":42}}\nnoise',fixture.cases[0])));
+run('reject wrong result',()=>throws(()=>c.output('{"result":{"count":100,"sum":43}}',fixture.cases[0])));
+run('output null timing',()=>c.output('{"result":{"sum":42,"count":100}}',fixture.cases[0]).compute_ns===null);
+run('timing must be positive integer',()=>throws(()=>c.output('{"result":{"sum":42,"count":100},"compute_ns":0}',fixture.cases[0])));
+run('median/p90 correct',()=>{let s=c.summary([4,1,3,2]);return s.median===2.5&&s.p90===4});
+run('unknown series stays null',()=>c.summary([null,null])===null);
+run('mixed missing rejects',()=>throws(()=>c.summary([1,null])));
+run('group summary exact',()=>c.aggregate(runs(),fixture)[0].stats.wall_ns.median===110);
+run('missing samples rejects',()=>throws(()=>c.aggregate(runs().slice(1),fixture)));
+run('duplicate sample rejects',()=>throws(()=>{let r=runs();r[1].sample=0;c.aggregate(r,fixture)}));
+run('bad result report rejects',()=>throws(()=>{let r=runs();r[0].result.sum=43;c.aggregate(r,fixture)}));
+run('baseline regression flagged',()=>{let a=runs().map(r=>r.engine_id==='blood'?{...r,wall_ns:r.wall_ns*2}:r);return c.compare(report(),report(a)).regression});
+run('same data no regression',()=>!c.compare(report(),report()).regression);
+run('unknown RAM is not zero',()=>c.compare(report(),report()).rows[0].deltas.rss_kib.state==='unknown');
+run('environment change rejected',()=>throws(()=>{let b=report();b.environment.cpu='other';c.compare(report(),b)}));
+run('workload mismatch rejected',()=>throws(()=>{let f=copy(fixture);f.cases[0].args[0]='999';c.compare(report(),report(runs(),f))}));
+run('tampered summary rejected',()=>throws(()=>{let b=report();b.summary[0].stats.wall_ns.median=1;c.compare(report(),b)}));
+run('version updates allowed',()=>{let f=copy(fixture);f.engines[0].version='0.0.31';return c.compare(report(),report(runs(),f)).rows[0].to_version==='0.0.31'});
+run('reject oversized expected result',()=>throws(()=>{let a=copy(fixture);a.cases[0].expected='x'.repeat(70000);c.manifest(a)}));
+
+run('reject duplicate JSON keys',()=>throws(()=>c.parseJSON('{"a":1,"a":2}')));
+run('reject escaped duplicate JSON keys',()=>throws(()=>c.parseJSON('{"a":1,"\\u0061":2}')));
+run('strict JSON preserves prototype-looking keys',()=>c.canonical(c.parseJSON('{"__proto__":{"polluted":true},"a":1}'))==='{"__proto__":{"polluted":true},"a":1}'&&({}).polluted===undefined);
+run('reject hostile JSON nesting',()=>throws(()=>c.parseJSON('['.repeat(120)+'0'+']'.repeat(120))));
+run('reject malformed JSON separators',()=>['[1,]','{"x":1,}','01','{"x":true false}'].every(x=>throws(()=>c.parseJSON(x))));
+run('mismatch explains exact field',()=>{try{c.output('{"result":{"count":100,"sum":43}}',fixture.cases[0]);return false}catch(e){return e.message.includes('$["sum"]')&&e.message.includes('expected 42, got 43')}});
+run('reject parent artifact paths',()=>throws(()=>{let f=copy(fixture);f.engines[0].artifact_paths=['../private'];c.manifest(f)}));
+run('reject report fingerprint corruption',()=>throws(()=>{let b=report();b.fingerprints.identity_sha256='c'.repeat(64);c.verifyReport(b)}));
+run('runner fingerprint incompatibility',()=>throws(()=>{let b=report();b.fingerprints.runner_sha256='a'.repeat(64);c.compare(report(),b)}));
+run('changed engine order cannot compare',()=>throws(()=>{let f=copy(fixture);f.engines.reverse();c.compare(report(),report(runs(),f))}));
+
+run('reject fractional lexical form rounding to integer',()=>throws(()=>c.output('{"result":{"count":100.00000000000000001,"sum":42}}',fixture.cases[0])));
+run('reject exponent lexical form in exact result',()=>throws(()=>c.output('{"result":{"count":1e2,"sum":42}}',fixture.cases[0])));
+run('allow decimal report summary only',()=>c.parseJSON('{"summary":{"median":2.5},"result":3}','report','report').summary.median===2.5&&throws(()=>c.parseJSON('{"summary":{"median":2.5},"result":3.0}','report','report')));
+run('identity change visible in regression report',()=>{const a=report(),b=report();b.engine_identity[0].executable_sha256='d'.repeat(64);b.fingerprints.identity_sha256=c.fingerprint(b.engine_identity);return c.compare(a,b).rows[0].identity_changed});

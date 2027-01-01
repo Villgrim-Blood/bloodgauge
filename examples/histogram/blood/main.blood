@@ -1,0 +1,83 @@
+namespace histogram
+
+@derive(Copy)
+struct Stats {
+    sum: u64,
+    above: u64,
+    median_twice: u64,
+}
+
+fn generate(n: u64, seed: u64) -> Vec<u32> {
+    let vals = Vec.with_capacity<u32>(n)
+    for i in 0..n {
+        let x = (i * 48271 + seed * 73) % 2147483647
+        vals.push((x % 256).to_u32())
+    }
+    vals
+}
+
+fn calculate(vals: [u32], threshold: u32) -> Stats {
+    let sum: u64 = 0
+    let above: u64 = 0
+    let median_twice: u64 = 0
+    let hist = Vec.filled(256, 0u64)
+    for i in 0..vals.len() {
+        let x = vals[i]
+        sum += x.to_u64()
+        if x > threshold { above += 1 }
+        hist[x.to_u64()] += 1
+    }
+    let count: u64 = 0
+    let lo = (vals.len() - 1) / 2
+    let hi = vals.len() / 2
+    for d in 0..256u64 {
+        let before = count
+        count += hist[d]
+        if before <= lo && lo < count { median_twice += d }
+        if before <= hi && hi < count { median_twice += d }
+    }
+    Stats { sum, above, median_twice }
+}
+
+fn checksum(s: Stats) -> u64 {
+    s.sum + s.above * 31 + s.median_twice * 7
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() != 3 { return 2 }
+    let n = std.num.parse_u64(args[0]) ?? 0
+    let seed = std.num.parse_u64(args[1]) ?? 0
+    let rounds = std.num.parse_u64(args[2]) ?? 0
+    if n == 0 || n > 2000000 || seed == 0 || seed > 1000000 || rounds == 0 || rounds > 200 { return 2 }
+    let vals = generate(n, seed)
+    let warm_checksum: u64 = 0
+    for j in 0..10u64 {
+        warm_checksum += checksum(calculate(vals.view_of(), 64 + (j % 129).to_u32()))
+    }
+    let timer = std.time.Timer.start()
+    let round_checksum: u64 = 0
+    for j in 0..rounds {
+        round_checksum += checksum(calculate(vals.view_of(), 64 + (j % 129).to_u32()))
+    }
+    let compute_ns = timer.elapsed_ns()
+    let last = calculate(vals.view_of(), 127)
+    let sum = last.sum
+    let above = last.above
+    let median_twice = last.median_twice
+    std.sys.Stdio.write_out("{\"result\":{\"count\":$n,\"sum\":$sum,\"above\":$above,\"median_twice\":$median_twice,\"warm_checksum\":$warm_checksum,\"round_checksum\":$round_checksum},\"compute_ns\":$compute_ns}\n")?
+    return 0
+}
+
+test "odd and even median, strict threshold" {
+    let v: Vec<u32> = [1, 2, 3, 4]
+    let a = calculate(v.view_of(), 2)
+    assert a.sum == 10
+    assert a.above == 2
+    assert a.median_twice == 5
+    let w: Vec<u32> = [255, 0, 127]
+    let b = calculate(w.view_of(), 126)
+    assert b.sum == 382
+    assert b.above == 2
+    assert b.median_twice == 254
+}
