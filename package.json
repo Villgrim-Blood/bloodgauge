@@ -1,0 +1,18 @@
+{
+  "name": "bloodgauge",
+  "version": "0.1.0-rc.1",
+  "private": true,
+  "license": "MIT",
+  "description": "Unofficial correctness-first cross-language benchmark harness (release candidate)",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test tests/core.test.cjs tests/runner.test.cjs",
+    "help": "node bloodgauge.cjs --help"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Villgrim-Blood/bloodgauge.git"
+  }
+}

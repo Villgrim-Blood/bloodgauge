@@ -1,0 +1,16 @@
+.toolchain/
+.lab/
+build/
+node_modules/
+__pycache__/
+*.pyc
+examples/histogram/blood-histogram-*
+examples/histogram/manifest-*.json
+*.report.json
+baseline.json
+candidate.json
+comparison.json
+version-diff.json
+run-new.json
+*.tmp
+!examples/histogram/manifest.template.json
